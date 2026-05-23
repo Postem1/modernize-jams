@@ -21,6 +21,8 @@ let currentAlbum = null;
 let currentSongFromAlbum = null;
 let currentSoundFile = null; // HTMLAudioElement
 let currentVolume = 50;      // 0–100; converted to 0–1 for audio.volume
+let isMuted = false;         // tracked separately from currentVolume so the
+                             // slider's visual position survives a mute/unmute
 
 // HTMLAudioElement doesn't have an .unbind('event') that drops every
 // listener for a given event name (like Buzz did), so we keep a
@@ -32,6 +34,7 @@ let timeUpdateHandler = null;
 let previousButton = null;
 let playPauseButton = null;
 let nextButton = null;
+let volumeToggleButton = null;
 
 // ---- tiny DOM helpers ----
 function $(selector, root = document) {
@@ -120,6 +123,30 @@ function setSong(songNumber) {
   currentSoundFile = new Audio(currentSongFromAlbum.audioUrl);
   currentSoundFile.preload = 'auto';
   setVolume(currentVolume);
+  // Carry mute state across tracks — it's a player setting, not per-song.
+  currentSoundFile.muted = isMuted;
+}
+
+// ---- mute toggle ----
+//
+// Mute is independent of volume: audio.muted silences output without
+// touching audio.volume, so when the user unmutes the slider stays
+// exactly where they left it.
+function setMuteState(muted) {
+  isMuted = muted;
+  if (currentSoundFile) {
+    currentSoundFile.muted = muted;
+  }
+  if (volumeToggleButton) {
+    const iconSpan = volumeToggleButton.querySelector('span');
+    iconSpan.classList.toggle('ion-volume-high', !muted);
+    iconSpan.classList.toggle('ion-volume-mute', muted);
+    volumeToggleButton.setAttribute('aria-label', muted ? 'Unmute' : 'Mute');
+  }
+}
+
+function toggleMute() {
+  setMuteState(!isMuted);
 }
 
 function updatePlayerBarSong() {
@@ -273,6 +300,11 @@ function applySeekRatio(seekBar, ratio) {
     const volume = ratio * 100;
     setVolume(volume);
     currentVolume = volume; // persist so the next setSong() respects it
+    // Touching the volume slider is an implicit "I want to hear
+    // something" — auto-unmute. (Matches Spotify/YouTube behavior.)
+    if (isMuted) {
+      setMuteState(false);
+    }
   }
   updateSeekPercentage(seekBar, ratio);
 }
@@ -419,6 +451,7 @@ function init() {
   previousButton = $('.main-controls .previous');
   playPauseButton = $('.main-controls .play-pause');
   nextButton = $('.main-controls .next');
+  volumeToggleButton = $('.volume .volume-toggle');
 
   const album = resolveAlbumFromUrl(window.location.search, albums, defaultAlbumId)
     || albumPicasso;
@@ -432,6 +465,9 @@ function init() {
   previousButton.addEventListener('click', previousSong);
   nextButton.addEventListener('click', nextSong);
   playPauseButton.addEventListener('click', togglePlayFromPlayerBar);
+  if (volumeToggleButton) {
+    volumeToggleButton.addEventListener('click', toggleMute);
+  }
 }
 
 // Module scripts are deferred by default, so the DOM is parsed by the
